@@ -30,7 +30,10 @@ function createApp() {
   app.use(express.urlencoded({ extended: true }));
   app.use(cookieParser());
 
-  app.get('/health', (req, res) => res.json({ status: 'ok' }));
+  // commit lets you confirm which deploy is live (Render sets RENDER_GIT_COMMIT).
+  app.get('/health', (req, res) =>
+    res.json({ status: 'ok', commit: (process.env.RENDER_GIT_COMMIT || 'local').slice(0, 7) })
+  );
 
   // Authenticates by tenant API key, not by JWT — WordPress has no session to
   // present, so this sits outside the requireAuth-protected routes below.
