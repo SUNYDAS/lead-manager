@@ -94,3 +94,27 @@ export function smartTime(dateInput) {
     minute: '2-digit',
   })
 }
+
+// Short label for a lead's source page: the path ("/free-website-audit/"), or
+// the host for a homepage, so table cells stay readable. Falls back to the raw
+// value if it isn't a parseable URL.
+export function pageLabel(url) {
+  if (!url) return ''
+  try {
+    const u = new URL(url)
+    return u.pathname && u.pathname !== '/' ? decodeURIComponent(u.pathname) : u.host
+  } catch {
+    return url
+  }
+}
+
+// sourceUrl arrives from the public webhook, so only http(s) values may become
+// a link — a "javascript:" URL in an href would run in the admin's session.
+export function isHttpUrl(url) {
+  try {
+    const { protocol } = new URL(url)
+    return protocol === 'http:' || protocol === 'https:'
+  } catch {
+    return false
+  }
+}

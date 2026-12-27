@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useLeads } from '../../../hooks/useLeads'
 import { StatusBadge } from '../../leads/StatusBadge'
-import { relativeTime } from '../../../lib/format'
+import { isHttpUrl, pageLabel, relativeTime } from '../../../lib/format'
 
 // A read-only window on the client's most recent leads. The full table, with
 // filters, search and CSV export, already exists on the leads page — this links
@@ -58,7 +58,20 @@ export function LeadsTab({ clientId }) {
                   </Link>
                 </td>
                 <td className="px-4 py-3 text-slate-600">{lead.email || '—'}</td>
-                <td className="px-4 py-3 text-slate-500">{lead.formName || '—'}</td>
+                <td className="px-4 py-3 text-slate-500">
+                  <div>{lead.formName || '—'}</div>
+                  {isHttpUrl(lead.sourceUrl) && (
+                    <a
+                      href={lead.sourceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      title={lead.sourceUrl}
+                      className="block max-w-[16rem] truncate text-xs text-indigo-600 hover:underline"
+                    >
+                      {pageLabel(lead.sourceUrl)}
+                    </a>
+                  )}
+                </td>
                 <td className="px-4 py-3">
                   <StatusBadge status={lead.status} lead={lead} />
                 </td>

@@ -7,7 +7,7 @@ import { DuplicatePanel } from '../../components/leads/DuplicatePanel'
 import { Textarea } from '../../components/ui/Textarea'
 import { Button } from '../../components/ui/Button'
 import { CopyButton } from '../../components/ui/CopyButton'
-import { displayPhone, formatExactDateTime, relativeTime, whatsappHref } from '../../lib/format'
+import { displayPhone, formatExactDateTime, isHttpUrl, relativeTime, whatsappHref } from '../../lib/format'
 import { useSetBreadcrumb } from '../../context/BreadcrumbContext'
 
 // The date and time inputs are separate fields, so the stored ISO timestamp is
@@ -195,6 +195,28 @@ export function LeadDetailPage() {
                 >
                   check
                 </span>
+              )}
+            </div>
+          </div>
+          <div className="text-sm sm:col-span-2">
+            <div className="text-slate-400">Source page</div>
+            <div className="flex min-w-0 items-center gap-1.5 text-slate-800">
+              {!lead.sourceUrl ? (
+                '—'
+              ) : !isHttpUrl(lead.sourceUrl) ? (
+                <span className="truncate">{lead.sourceUrl}</span>
+              ) : (
+                <>
+                  <a
+                    href={lead.sourceUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="truncate text-indigo-600 hover:underline"
+                  >
+                    {lead.sourceUrl}
+                  </a>
+                  <CopyButton value={lead.sourceUrl} />
+                </>
               )}
             </div>
           </div>

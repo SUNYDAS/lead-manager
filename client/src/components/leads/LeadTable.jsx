@@ -2,7 +2,7 @@ import { useNavigate } from 'react-router-dom'
 import { ArrowDown, ArrowUp, Copy, Inbox } from 'lucide-react'
 import { InlineStatusSelect } from './InlineStatusSelect'
 import { ContactActions } from './ContactActions'
-import { formatExactDateTime, smartTime } from '../../lib/format'
+import { formatExactDateTime, isHttpUrl, pageLabel, smartTime } from '../../lib/format'
 
 const COLUMNS = [
   { key: 'fullName', label: 'Name', sortable: true, width: 'w-[20%]' },
@@ -159,7 +159,21 @@ export function LeadTable({
                   <ContactActions lead={lead} />
                 </td>
 
-                <td className="px-4 py-3 text-slate-500">{lead.formName || '—'}</td>
+                <td className="px-4 py-3 text-slate-500">
+                  <div>{lead.formName || '—'}</div>
+                  {isHttpUrl(lead.sourceUrl) && (
+                    <a
+                      href={lead.sourceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      title={lead.sourceUrl}
+                      onClick={(e) => e.stopPropagation()}
+                      className="block max-w-[16rem] truncate text-xs text-indigo-600 hover:underline"
+                    >
+                      {pageLabel(lead.sourceUrl)}
+                    </a>
+                  )}
+                </td>
 
                 <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                   <InlineStatusSelect
