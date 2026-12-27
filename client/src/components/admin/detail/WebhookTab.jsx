@@ -6,7 +6,7 @@ const MAPPING = [
   { column: 'fullName', keys: 'fullname, full-name, your-name, name, yourname, fname, first-name' },
   { column: 'email', keys: 'email, your-email, youremail, e-mail, email-address' },
   { column: 'phone', keys: 'phone, your-phone, tel, telephone, mobile, contact-number, number, whatsapp, …' },
-  { column: 'sourceUrl', keys: 'url, page-url, source-url, sourceurl, referrer, referer' },
+  { column: 'sourceUrl', keys: 'page-url, source-url, sourceurl, referrer, referer' },
   { column: 'formName', keys: 'formName, form_name, form_title, or form_id → "Form #12"' },
 ]
 

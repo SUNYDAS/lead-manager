@@ -222,7 +222,7 @@ describe('webhook ingestion', () => {
     expect((await Lead.findById(res.body.leadId)).formName).toBe('Homepage Enquiry');
   });
 
-  test('promotes a url field to sourceUrl and drops popup-plugin internals', async () => {
+  test('keeps a visitor-entered url as a field and drops popup-plugin internals', async () => {
     const res = await request(app)
       .post(`${ENDPOINT}?apiKey=${clientA.apiKey}`)
       .send({
@@ -237,12 +237,12 @@ describe('webhook ingestion', () => {
       });
 
     const lead = await Lead.findById(res.body.leadId);
-    expect(lead.sourceUrl).toBe('https://sandoradigital.com/pricing');
+    expect(lead.sourceUrl).toBe('');
     expect(lead.phone).toBe('+919000011111');
     expect(lead.phoneDisplay).toBe('+91 90000 11111');
 
     const custom = Object.fromEntries(lead.customFields);
-    expect(custom.url).toBeUndefined();
+    expect(custom.url).toBe('https://sandoradigital.com/pricing');
     expect(custom.pum_form_popup_id).toBeUndefined();
   });
 
