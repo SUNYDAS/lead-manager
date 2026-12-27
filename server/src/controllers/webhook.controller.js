@@ -14,7 +14,13 @@ const PHONE_KEYS = ['phone', 'your-phone', 'yourphone', 'tel', 'telephone', 'mob
   'number', 'your-number', 'phone-number', 'mobile-number', 'contact', 'whatsapp'];
 // Popup and landing-page plugins commonly post the originating page as a field;
 // that belongs in sourceUrl rather than sitting among the answers.
-const URL_KEYS = ['url', 'page-url', 'source-url', 'sourceurl', 'referrer', 'referer'];
+// Dedicated page-link names come first; a bare 'url' is only a fallback,
+// because on forms like a website audit it's the visitor's own site, typed in
+// as an answer. When a dedicated key wins, 'url' stays in customFields.
+// '-url' / '-post-url' are CF7 special mail tags (_url, _post_url) after
+// normalization.
+const URL_KEYS = ['page-url', 'pageurl', 'source-url', 'sourceurl', 'post-url', 'current-url',
+  '-url', '-post-url', 'referrer', 'referer', 'url'];
 
 const normalizeKey = (key) => String(key).trim().toLowerCase().replace(/_/g, '-');
 

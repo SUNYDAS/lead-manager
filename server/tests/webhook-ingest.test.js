@@ -246,6 +246,27 @@ describe('webhook ingestion', () => {
     expect(custom.pum_form_popup_id).toBeUndefined();
   });
 
+  test('a dedicated page-url field wins over a visitor-entered url field', async () => {
+    const res = await request(app)
+      .post(`${ENDPOINT}?apiKey=${clientA.apiKey}`)
+      .send({
+        form_id: '7023',
+        fields: {
+          'your-name': 'Audit Lead',
+          'your-email': 'audit@example.com',
+          url: 'https://www.visitor-site.example/',
+          'page-url': 'https://sandoradigital.com/free-website-audit/',
+        },
+      });
+
+    const lead = await Lead.findById(res.body.leadId);
+    expect(lead.sourceUrl).toBe('https://sandoradigital.com/free-website-audit/');
+
+    const custom = Object.fromEntries(lead.customFields);
+    expect(custom.url).toBe('https://www.visitor-site.example/');
+    expect(custom['page-url']).toBeUndefined();
+  });
+
   test('joins multi-value fields such as checkboxes', async () => {
     const res = await request(app)
       .post(ENDPOINT)
