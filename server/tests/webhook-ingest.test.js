@@ -200,6 +200,70 @@ describe('webhook ingestion', () => {
     expect(Object.fromEntries(lead.customFields)['number-of-rooms']).toBe('3');
   });
 
+  describe('fallback matching for unusual field names', () => {
+    const post = (fields) =>
+      request(app).post(`${ENDPOINT}?apiKey=${clientA.apiKey}`).send({ form_id: '55', fields });
+
+    test('maps contact_email / phone_no / contact_name', async () => {
+      const res = await post({ contact_name: 'Meera Iyer', contact_email: 'meera@example.com', phone_no: '98200 12345' });
+
+      expect(res.status).toBe(201);
+      const lead = await Lead.findById(res.body.leadId);
+      expect(lead.fullName).toBe('Meera Iyer');
+      expect(lead.email).toBe('meera@example.com');
+      expect(lead.phone).toBe('+919820012345');
+      expect(Object.keys(Object.fromEntries(lead.customFields))).toEqual([]);
+    });
+
+    test('maps Elementor-style field ids and "Mobile Number" labels', async () => {
+      const res = await post({ 'form_fields[name]': 'Arjun', 'E-mail Address': 'arjun@example.com', 'Mobile Number': '+91 99887 76655' });
+
+      const lead = await Lead.findById(res.body.leadId);
+      expect(lead.fullName).toBe('Arjun');
+      expect(lead.email).toBe('arjun@example.com');
+      expect(lead.phone).toBe('+919988776655');
+    });
+
+    test('joins first and last name into the full name', async () => {
+      const res = await post({ 'first-name': 'Neha', 'last-name': 'Kapoor', email: 'neha@example.com' });
+
+      const lead = await Lead.findById(res.body.leadId);
+      expect(lead.fullName).toBe('Neha Kapoor');
+      expect(Object.fromEntries(lead.customFields)['last-name']).toBeUndefined();
+    });
+
+    test('finds an email by its value when the field name gives no hint', async () => {
+      const res = await post({ 'your-name': 'Odd Form', 'field-3': 'odd@example.com', message: 'hi' });
+
+      expect(res.status).toBe(201);
+      expect((await Lead.findById(res.body.leadId)).email).toBe('odd@example.com');
+    });
+
+    test('does not take a brand name, budget or yes/no checkbox for contact details', async () => {
+      const res = await post({
+        'brand-name': 'Desai Interiors',
+        budget: '2500000',
+        'email-updates': 'yes',
+        'mobile-app': 'no',
+        'your-email': 'real@example.com',
+      });
+
+      const lead = await Lead.findById(res.body.leadId);
+      expect(lead.fullName).toBeFalsy();
+      expect(lead.email).toBe('real@example.com');
+      expect(lead.phone).toBeFalsy();
+      const custom = Object.fromEntries(lead.customFields);
+      expect(custom['brand-name']).toBe('Desai Interiors');
+      expect(custom.budget).toBe('2500000');
+      expect(custom['email-updates']).toBe('yes');
+    });
+
+    test('still rejects when no field holds a usable email or phone', async () => {
+      const res = await post({ contact_name: 'Nobody', 'phone-preference': 'evening', budget: '50000' });
+      expect(res.status).toBe(422);
+    });
+  });
+
   // The two real forms in use, as their plugin actually posts them.
   test('labels leads by form_id so different forms are distinguishable', async () => {
     const a = await request(app)

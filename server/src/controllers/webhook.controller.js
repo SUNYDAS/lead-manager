@@ -21,7 +21,15 @@ const PHONE_KEYS = ['phone', 'your-phone', 'yourphone', 'tel', 'telephone', 'mob
 const URL_KEYS = ['page-url', 'pageurl', 'source-url', 'sourceurl', 'post-url', 'current-url',
   '-url', '-post-url', 'referrer', 'referer'];
 
-const normalizeKey = (key) => String(key).trim().toLowerCase().replace(/_/g, '-');
+// Builders like Elementor wrap field ids ("form_fields[email]",
+// "fields[phone][value]"); the id inside the brackets is the real name.
+const BRACKET_NOISE = new Set(['value', 'raw-value', 'label', 'id', '']);
+function normalizeKey(key) {
+  let k = String(key).trim().toLowerCase().replace(/_/g, '-');
+  const parts = [...k.matchAll(/\[([^\]]*)\]/g)].map((m) => m[1].trim()).filter((p) => !BRACKET_NOISE.has(p));
+  if (parts.length) k = parts[parts.length - 1];
+  return k;
+}
 
 // Anything matched into a first-class Lead column shouldn't be duplicated into
 // customFields, and CF7 posts internal bookkeeping keys we never want to store.
@@ -79,6 +87,84 @@ function pickByConvention(fields, candidates) {
   return { value: '', sourceKey: null };
 }
 
+// ---- Fallback matching --------------------------------------------------
+// Runs only when the exact conventional names above find nothing, so forms
+// that already map keep mapping identically. Every fuzzy hit also has to look
+// right by value, which is what stops 'number-of-rooms' or a budget from being
+// taken as a phone, or an "email me updates: yes" checkbox as an email.
+const tokensOf = (key) => normalizeKey(key).split(/[^a-z0-9]+/).filter(Boolean);
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const looksLikeEmail = (v) => EMAIL_RE.test(v);
+function looksLikePhone(v) {
+  const digits = v.replace(/\D/g, '');
+  return digits.length >= 7 && digits.length <= 15 && /^[+\d\s().\-/]+$/.test(v);
+}
+
+function isEmailKey(key) {
+  const tokens = tokensOf(key);
+  return normalizeKey(key).includes('email') || tokens.includes('mail');
+}
+function isPhoneKey(key) {
+  const norm = normalizeKey(key);
+  const tokens = tokensOf(key);
+  if (['phone', 'mobile', 'whatsapp', 'cellphone'].some((w) => norm.includes(w))) return true;
+  if (['tel', 'cell', 'mob', 'ph', 'contactno', 'contactnumber'].some((t) => tokens.includes(t))) return true;
+  return tokens.includes('contact') && tokens.some((t) => ['no', 'num', 'number'].includes(t));
+}
+// "name" fields that are about something other than the person.
+const NOT_PERSON = ['brand', 'company', 'business', 'org', 'organization', 'organisation', 'website', 'site',
+  'domain', 'project', 'file', 'user', 'username', 'product', 'shop', 'store', 'firm', 'agency', 'event', 'form',
+  'pet', 'last', 'surname'];
+function isNameKey(key) {
+  const tokens = tokensOf(key);
+  const norm = normalizeKey(key);
+  const hasName = tokens.includes('name') || norm.endsWith('name');
+  return hasName && !NOT_PERSON.some((w) => tokens.includes(w) || norm.startsWith(w));
+}
+const isFirstNameKey = (key) => /(^|-)(first|fname|given)(-?name)?($|-)/.test(normalizeKey(key));
+const isLastNameKey = (key) => /(^|-)(last|lname|surname|family)(-?name)?($|-)/.test(normalizeKey(key));
+
+// Keys that are never candidates for a contact column.
+function candidateEntries(fields, exclude) {
+  const skip = new Set(exclude.filter(Boolean).map(normalizeKey));
+  return Object.entries(fields)
+    .filter(([key]) => {
+      const n = normalizeKey(key);
+      return !skip.has(n) && !IGNORED_KEYS.has(n) && !isInternalKey(n) && !URL_KEYS.includes(n);
+    })
+    .map(([key, raw]) => [key, flattenValue(raw)])
+    .filter(([, value]) => value);
+}
+
+function fuzzyEmail(fields, exclude) {
+  const entries = candidateEntries(fields, exclude);
+  const hit =
+    entries.find(([key, v]) => isEmailKey(key) && looksLikeEmail(v)) ||
+    // Last resort: a value that is unmistakably an email address, whatever
+    // the field is called.
+    entries.find(([, v]) => looksLikeEmail(v));
+  return hit ? { value: hit[1], sourceKey: hit[0] } : { value: '', sourceKey: null };
+}
+
+function fuzzyPhone(fields, exclude) {
+  const hit = candidateEntries(fields, exclude).find(([key, v]) => isPhoneKey(key) && looksLikePhone(v));
+  return hit ? { value: hit[1], sourceKey: hit[0] } : { value: '', sourceKey: null };
+}
+
+function fuzzyName(fields, exclude) {
+  const hit = candidateEntries(fields, exclude).find(([key, v]) => isNameKey(key) && !looksLikeEmail(v));
+  return hit ? { value: hit[1], sourceKey: hit[0] } : { value: '', sourceKey: null };
+}
+
+// When the name came from a first-name field and the form also has a
+// last-name field, the lead should carry the whole name.
+function withLastName(fields, name, exclude) {
+  if (!name.sourceKey || !isFirstNameKey(name.sourceKey)) return name;
+  const last = candidateEntries(fields, [...exclude, name.sourceKey]).find(([key]) => isLastNameKey(key));
+  if (!last) return name;
+  return { value: `${name.value} ${last[1]}`, sourceKey: name.sourceKey, extraKeys: [last[0]] };
+}
+
 // Everything the mapping didn't claim is still worth keeping — a form asking
 // "budget" or "preferred locality" carries the part the agent actually needs.
 function collectCustomFields(fields, claimedKeys) {
@@ -120,9 +206,16 @@ async function receiveLead(req, res, next) {
     // wholesale; otherwise fall back to treating the body itself as the fields.
     const fields = payload.fields && typeof payload.fields === 'object' ? payload.fields : payload;
 
-    const name = pickExplicit(payload, 'fullName') || pickByConvention(fields, NAME_KEYS);
-    const email = pickExplicit(payload, 'email') || pickByConvention(fields, EMAIL_KEYS);
-    const phone = pickExplicit(payload, 'phone') || pickByConvention(fields, PHONE_KEYS);
+    // Exact conventional names first; the fuzzy pass only fills what's still
+    // empty, and never reuses a key another column already claimed.
+    let email = pickExplicit(payload, 'email') || pickByConvention(fields, EMAIL_KEYS);
+    let phone = pickExplicit(payload, 'phone') || pickByConvention(fields, PHONE_KEYS);
+    if (!email.value) email = fuzzyEmail(fields, [phone.sourceKey]);
+    if (!phone.value) phone = fuzzyPhone(fields, [email.sourceKey]);
+
+    let name = pickExplicit(payload, 'fullName') || pickByConvention(fields, NAME_KEYS);
+    if (!name.value) name = fuzzyName(fields, [email.sourceKey, phone.sourceKey]);
+    if (!pickExplicit(payload, 'fullName')) name = withLastName(fields, name, [email.sourceKey, phone.sourceKey]);
 
     // A submission with no way to reach the person back is not a usable lead.
     const normalized = normalizePhone(phone.value);
@@ -145,7 +238,13 @@ async function receiveLead(req, res, next) {
       // original is recoverable if the parse was ever wrong.
       phoneRaw: normalized.phone !== phone.value ? phone.value : null,
       sourceUrl: url.value,
-      customFields: collectCustomFields(fields, [name.sourceKey, email.sourceKey, phone.sourceKey, url.sourceKey]),
+      customFields: collectCustomFields(fields, [
+        name.sourceKey,
+        ...(name.extraKeys || []),
+        email.sourceKey,
+        phone.sourceKey,
+        url.sourceKey,
+      ]),
     });
 
     await WebhookEvent.findByIdAndUpdate(event._id, { status: 'processed' });
